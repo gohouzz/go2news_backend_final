@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """
 Automated Article Collection Scheduler
-Fetches articles from external API and saves to database every 5 minutes
+Fetches articles from external API and saves to database every 15 minutes
 """
 import requests
 import logging
-from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_ERROR
@@ -37,22 +36,7 @@ class ArticleFetcher:
         # Countries to fetch articles from
         self.countries = ['in']
     
-    def get_latest_article_time(self):
-        """Get the latest pub_date time from database"""
-        try:
-            with db_manager.get_connection() as db:
-                # Get the most recent article's pub_date time
-                latest_article = NewsQueries.get_latest_news(limit=1)
-                if latest_article:
-                    return latest_article[0].pub_date
-                else:
-                    # If no articles in database, return None
-                    return None
-        except Exception as e:
-            logger.error(f"Error getting latest article time: {e}")
-            return None
-    
-    def fetch_articles_from_api(self, country, from_date, to_date):
+    def fetch_articles_from_api(self, country):
         """Fetch articles from external API using NewsDataApiClient with scroll=True"""
         try:
             logger.info(f"Fetching articles for {country} using latest API")
@@ -94,7 +78,7 @@ class ArticleFetcher:
             return 0
     
     def fetch_and_save_articles(self):
-        """Main task: Fetch articles using time-based parameters and save to database"""
+        """Main task: Fetch articles using latest API and save to database"""
         # Use lock to prevent concurrent execution
         if not _article_fetch_lock.acquire(blocking=False):
             logger.warning("Another article fetch task is already running, skipping this execution")
@@ -105,29 +89,10 @@ class ArticleFetcher:
             total_fetched = 0
             total_saved = 0
             
-            # Get current time (use UTC to match API requirements)
-            current_time = datetime.now(timezone.utc)
-            
-            # Get the latest article pub_date from database
-            latest_time = self.get_latest_article_time()
-            
-            if latest_time:
-                # Use the latest article pub_date as from_date
-                from_date = latest_time
-                logger.info(f"Using latest article pub_date as from_date: {from_date}")
-            else:
-                # If no articles in database, fetch last 20 minutes
-                from_date = current_time - timedelta(minutes=20)
-                logger.info(f"No articles in database, fetching last 20 minutes from: {from_date}")
-            
-            # Use a time in the past to avoid future date issues
-            to_date = current_time - timedelta(minutes=1)  # 1 minute ago
-            logger.info(f"Fetching articles from {from_date} to {to_date}")
-            
             for country in self.countries:
                 try:
-                    # Fetch articles from API using time range
-                    articles = self.fetch_articles_from_api(country, from_date, to_date)
+                    # Fetch articles from API using latest API (no date parameters needed)
+                    articles = self.fetch_articles_from_api(country)
                     
                     if articles:
                         total_fetched += len(articles)

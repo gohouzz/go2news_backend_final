@@ -25,7 +25,7 @@ class SecureDatabaseManager:
             self.ssh_config = {
                 'ssh_host': 'ec2-3-80-189-208.compute-1.amazonaws.com',
                 'ssh_username': 'ubuntu',
-                'ssh_pkey': '/Users/dubaiedeals/Downloads/go2news_backend_v1-newdev/dubaiedeals.pem',  # Updated path
+                'ssh_pkey': '/Users/dubaiedeals/Downloads/go2news_backend_v1-main_dev/dubaiedeals.pem',  # Updated path
                 'remote_bind_host': 'database-1.cw3egoy2c577.us-east-1.rds.amazonaws.com',
                 'remote_bind_port': 5432,
                 'local_bind_host': '127.0.0.1',

@@ -119,7 +119,7 @@ class NewsArticle(db.Model):
             'creator': self.creator or [],  # Return as array
             'description': self.description,
             'content': self.content,
-            'pubDate': self.pub_date.isoformat() if self.pub_date else None,
+            'pubDate': self.pub_date.strftime('%Y-%m-%d %H:%M:%S') if self.pub_date else None,
             'pubDateTZ': self.pub_date_tz,
             'image_url': self.image_url,
             'video_url': self.video_url,
@@ -139,8 +139,8 @@ class NewsArticle(db.Model):
             'ai_summary': self.ai_summary,
             'ai_content': self.ai_content,
             'duplicate': self.duplicate,
-            'created_at': self.created_at.isoformat(),
-            'updated_at': self.updated_at.isoformat()
+            'created_at': self.created_at.strftime('%Y-%m-%d %H:%M:%S') if self.created_at else None,
+            'updated_at': self.updated_at.strftime('%Y-%m-%d %H:%M:%S') if self.updated_at else None
         }
     
     def __repr__(self):

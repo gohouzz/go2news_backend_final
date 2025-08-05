@@ -12,10 +12,7 @@ load_dotenv()
 app = Flask(__name__)
 CORS(app)
 
-# Initialize database
-init_app(app)
-
-# Initialize secure database connection
+# Initialize secure database connection first
 from secure_db import initialize_secure_db, db_manager
 
 # Only initialize if not already connected
@@ -24,6 +21,19 @@ if not db_manager.is_connected:
 else:
     print("✅ Secure database connection already active")
     secure_db_initialized = True
+
+# Initialize database with secure connection
+if secure_db_initialized:
+    # Update database URL to use secure connection before initializing
+    app.config['SQLALCHEMY_DATABASE_URI'] = db_manager.get_database_url()
+    print("🔧 Updated database URL to secure connection")
+    
+    # Initialize database with secure connection
+    init_app(app)
+else:
+    print("❌ Secure database connection not available")
+    # Fallback to default initialization
+    init_app(app)
 
 # Start the article collection scheduler
 scheduler_started = start_article_scheduler()
@@ -164,7 +174,8 @@ def fallback_to_external_api(user_params):
             language=user_params['language'],
             country=user_params['country'],
             size=int(user_params['size']),
-            scroll=True
+            scroll=True,
+            max_result=50
         )
         
         # Process articles
@@ -183,49 +194,6 @@ def fallback_to_external_api(user_params):
     except Exception as e:
         return jsonify({'error': 'Failed to fetch news', 'details': str(e)}), 500
 
-@app.route('/api/news/save', methods=['POST'])
-def save_news_to_database():
-    """Save news articles from external API to database"""
-    try:
-        from secure_db import db_manager
-        from queries import NewsQueries
-        
-        # Get parameters from request
-        user_params = request.args.to_dict()
-        language = user_params.get('language', 'te')
-        country = user_params.get('country', 'in')
-        size = int(user_params.get('size', 50))
-        
-        # Fetch from external API using NewsDataApiClient
-        from newsdataapi import NewsDataApiClient
-        
-        api_key = 'pub_6ba8c95994ed43399a65b9859a83e0ac'
-        api_client = NewsDataApiClient(apikey=api_key)
-        
-        response = api_client.news_api(
-            language=language,
-            country=country,
-            size=size,
-            scroll=True
-        )
-
-        
-        if not response or not hasattr(response, 'results') or not response.results:
-            return jsonify({'error': 'No articles found from API'}), 404
-        
-        # Save articles to database
-        with db_manager.get_connection() as db:
-            saved_articles = NewsQueries.bulk_save_articles(response.results)
-            
-            return jsonify({
-                "status": "success",
-                "message": f"Saved {len(saved_articles)} articles to database",
-                "saved_count": len(saved_articles),
-                "total_articles": len(response.results)
-            })
-            
-    except Exception as e:
-        return jsonify({'error': f'Failed to save articles: {str(e)}'}), 500
 
 @app.route('/api/news/search')
 def search_news():
@@ -341,102 +309,43 @@ def summarize_text(text, max_words=60):
     # If we can't make a complete sentence, just truncate and add ellipsis
     return truncated + '...'
 
-'''
-# This function is useful for running personalised news or advertisements
-@app.route('/advertisements')
-def advertisements():
-    import boto3
-    from botocore.exceptions import BotoCoreError, ClientError
-
-    # Get SQS queue URL and AWS credentials from environment variables
-    sqs_queue_url = os.environ.get('AWS_SQS_QUEUE_URL')
-    aws_access_key = os.environ.get('AWS_ACCESS_KEY_ID')
-    aws_secret_key = os.environ.get('AWS_SECRET_ACCESS_KEY')
-    aws_region = os.environ.get('AWS_REGION', 'us-east-1')
-
-    if not sqs_queue_url or not aws_access_key or not aws_secret_key:
-        return jsonify({'error': 'Missing AWS SQS configuration. Please set AWS_SQS_QUEUE_URL, AWS_ACCESS_KEY_ID, and AWS_SECRET_ACCESS_KEY environment variables.'}), 401
-
-    try:
-        sqs = boto3.client(
-            'sqs',
-            region_name=aws_region,
-            aws_access_key_id=aws_access_key,
-            aws_secret_access_key=aws_secret_key
-        )
-        # Receive messages from the SQS queue
-        response = sqs.receive_message(
-            QueueUrl=sqs_queue_url,
-            MaxNumberOfMessages=5,
-            WaitTimeSeconds=2
-        )
-        messages = response.get('Messages', [])
-        # Optionally, delete messages after reading (uncomment if needed)
-        # for msg in messages:
-        #     sqs.delete_message(QueueUrl=sqs_queue_url, ReceiptHandle=msg['ReceiptHandle'])
-        return jsonify(messages)
-    except (BotoCoreError, ClientError) as e:
-        return jsonify({'error': 'Failed to fetch messages from SQS', 'details': str(e)}), 500
-'''
-@app.route('/first-run/v1')
-def first_run():
-    parameters = request.args.to_dict()
-    languages = {
-        "AndamanandNicobarIslands": "bn",
-        "AndhraPradesh": "te",
-        "ArunachalPradesh": "en",
-        "Assam": "as",
-        "Bihar": "hi",
-        "Chandigarh": "hi",
-        "Chhattisgarh": "hi",
-        "DadraandNagarHaveliandDamanandDiu": "gu",
-        "Delhi": "hi",
-        "Goa": "en",
-        "Gujarat": "gu",
-        "Haryana": "hi",
-        "HimachalPradesh": "hi",
-        "JammuandKashmir": "en",
-        "Jharkhand": "hi",
-        "Karnataka": "en",
-        "Kerala": "en",
-        "Ladakh": "en",
-        "Lakshadweep": "en",
-        "MadhyaPradesh": "hi",
-        "Maharashtra": "mr",
-        "Manipur": "en",
-        "Meghalaya": "en",
-        "Mizoram": "en",
-        "Nagaland": "en",
-        "Odisha": "en",
-        "Puducherry": "ta",
-        "Punjab": "pa",
-        "Rajasthan": "hi",
-        "Sikkim": "en",
-        "TamilNadu": "ta",
-        "Telangana": "te",
-        "Tripura": "bn",
-        "UttarPradesh": "hi",
-        "Uttarakhand": "hi",
-        "WestBengal": "bn"
-    }
-    location = parameters.get('location', 'Sikkim')
-    language = languages.get(location, 'en')
-    api_key = 'pub_e76dcc8b6ab4489e820d4809debdce21'
-    if not api_key:
-        return jsonify({'error': 'API key not set. Please set NEWSDATA_API_KEY environment variable.'}), 401
-    url = 'https://newsdata.io/api/1/latest'
-    params = {'apikey': api_key, 'language': language, 'country': 'in'}
-    try:
-        response = requests.get(url, params=params, timeout=10)
-        response.raise_for_status()
-        data = response.json()
-        return jsonify(data)
-    except requests.RequestException as e:
-        return jsonify({'error': 'Failed to fetch news', 'details': str(e)}), 500
 
 @app.route('/testjson')
 def testjson():
     return jsonify({"hello": "world", "numbers": [1, 2, 3]})
+
+@app.route('/local')
+def fetch_firebase_articles():
+    """Fetch articles from Firebase 'self_upload_news' collection"""
+    try:
+        articles = fetch_from_firebase()
+        
+        if articles is None:
+            return jsonify({'error': 'Failed to fetch from Firebase'}), 500
+        
+        if not articles:
+            return jsonify({
+                'status': 'success',
+                'localnews': [],
+                'source': 'firebase'
+            })
+        
+        # Process articles (apply summarization if content exists)
+        processed_articles = []
+        for article in articles:
+            if article.get('content'):
+                article['content'] = summarize_text(article['content'])
+            processed_articles.append(article)
+        
+        return jsonify({
+            'status': 'success',
+            'localnews': processed_articles,
+            'source': 'firebase'
+        })
+        
+    except Exception as e:
+        return jsonify({'error': f'Failed to fetch Firebase articles: {str(e)}'}), 500
+
 
 @app.route('/debug/db')
 def debug_database():
@@ -481,9 +390,149 @@ def debug_database():
 def handle_404(e):
     return jsonify({'error': 'Not Found', 'message': str(e)}), 404
 
-if __name__ == '__main__': 
+# This function is used to fetch data from firebase
+def fetch_from_firebase():
+    """
+    Fetch articles from Firebase 'self_upload_news' collection
+    Returns a list of articles formatted to match /news endpoint response
+    """
     try:
-        app.run(host='0.0.0.0', port=5001, debug=True)
+        import firebase_admin
+        from firebase_admin import credentials, firestore
+        import os
+        from datetime import datetime
+        
+        # Initialize Firebase if not already initialized
+        if not firebase_admin._apps:
+            # Check for Firebase credentials file
+            cred_path = 'firebase-credentials.json'
+            
+            if os.path.exists(cred_path):
+                # Use service account credentials file
+                cred = credentials.Certificate(cred_path)
+                firebase_admin.initialize_app(cred)
+                print("✅ Firebase initialized with service account credentials")
+            else:
+                # Use default credentials (for Google Cloud Platform)
+                firebase_admin.initialize_app()
+                print("✅ Firebase initialized with default credentials")
+        
+        # Get Firestore client
+        db = firestore.client()
+        
+        # Reference to the 'self_upload_news' collection
+        collection_ref = db.collection('self_upload_news')
+        
+        # Fetch all documents from the collection
+        docs = collection_ref.stream()
+        
+        formatted_articles = []
+        for doc in docs:
+            article_data = doc.to_dict()
+            
+            # Convert Firebase timestamp to proper format
+            firebase_timestamp = article_data.get('timestamp')
+            if firebase_timestamp:
+                # If timestamp is a string, try to parse it
+                if isinstance(firebase_timestamp, str):
+                    try:
+                        # Parse the timestamp string to datetime
+                        parsed_timestamp = datetime.fromisoformat(firebase_timestamp.replace('Z', '+00:00'))
+                        formatted_timestamp = parsed_timestamp.strftime('%Y-%m-%d %H:%M:%S')
+                    except:
+                        formatted_timestamp = firebase_timestamp
+                else:
+                    # If it's already a datetime object
+                    formatted_timestamp = firebase_timestamp.strftime('%Y-%m-%d %H:%M:%S')
+            else:
+                # Use createdAt as fallback, then current time
+                created_at = article_data.get('createdAt')
+                if created_at:
+                    # Convert Firebase timestamp (milliseconds) to datetime
+                    if isinstance(created_at, (int, float)):
+                        from datetime import datetime, timezone
+                        created_dt = datetime.fromtimestamp(created_at / 1000, tz=timezone.utc)
+                        formatted_timestamp = created_dt.strftime('%Y-%m-%d %H:%M:%S')
+                    else:
+                        formatted_timestamp = str(created_at)
+                else:
+                    formatted_timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            
+            # Format article to match /news endpoint structure
+            formatted_article = {
+                # Core fields (matching /news response)
+                'id': article_data.get('firebase_id', doc.id),  # Use Firebase ID as article ID
+                'title': article_data.get('title', ''),
+                'description': article_data.get('description', ''),
+                'content': article_data.get('content', ''),
+                'url': article_data.get('url', ''),
+                'image_url': article_data.get('image_url', ''),
+                'language': article_data.get('language', 'telugu'),
+                'country': article_data.get('country', 'india'),
+                'category': article_data.get('category', 'general'),
+                'pub_date': formatted_timestamp,
+                'source_id': article_data.get('source_id', 'self_upload'),
+                'source_name': article_data.get('source_name', 'Self Upload'),
+                'author': article_data.get('author', ''),
+                'sentiment': article_data.get('sentiment', 'neutral'),
+                'tags': article_data.get('tags', []),
+                
+                # Additional fields from /news response (set to null if not available)
+                'ai_content': None,
+                'ai_org': None,
+                'ai_region': None,
+                'ai_summary': None,
+                'ai_tag': article_data.get('tags', []),
+                'article_id': article_data.get('firebase_id', doc.id),
+                'creator': [article_data.get('author', '')] if article_data.get('author') else [],
+                'duplicate': False,
+                'keywords': article_data.get('tags', []),
+                'link': article_data.get('url', ''),
+                'pubDate': formatted_timestamp,
+                'pubDateTZ': 'UTC',
+                'sentiment_stats': {
+                    'negative': 0.0,
+                    'neutral': 99.0,
+                    'positive': 0.0
+                },
+                'source_icon': None,
+                'source_priority': 999999,  # Low priority for self-uploaded content
+                'source_url': None,
+                'updated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+                'video_url': article_data.get('video_url', None),
+                'longitude_lat': article_data.get('longitude_lat', None),
+                'pincode': article_data.get('pincode', None),
+                'location_name': article_data.get('location_name', None),                # Firebase-specific fields (preserved)
+                'firebase_id': doc.id,
+                'authorId': article_data.get('authorId', ''),
+                'createdAt': article_data.get('createdAt', ''),
+                'comments': article_data.get('comments', []),
+                'dislikes': article_data.get('dislikes', 0),
+                'likes': article_data.get('likes', 0),
+                'isUserUpload': article_data.get('isUserUpload', True),
+                'status': article_data.get('status', 'pending'),
+                'media_type': article_data.get('media_type', ''),
+            }
+            
+            # Ensure required fields exist
+            if formatted_article['title']:
+                formatted_articles.append(formatted_article)
+        
+        print(f"✅ Fetched {len(formatted_articles)} articles from Firebase 'self_upload_news' collection")
+        return formatted_articles
+        
+    except ImportError:
+        print("❌ Firebase Admin SDK not installed. Install with: pip install firebase-admin")
+        return None
+    except Exception as e:
+        print(f"❌ Error fetching from Firebase: {str(e)}")
+        return None
+if __name__ == '__main__': 
+    # print(fetch_from_firebase())
+    try:
+        # print(fetch_from_firebase())
+        app.run(host='0.0.0.0', port=5001, debug=False)
+        
     except KeyboardInterrupt:
         print("\n🛑 Shutting down application...")
         from secure_db import cleanup_secure_db

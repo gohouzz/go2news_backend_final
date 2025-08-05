@@ -10,10 +10,10 @@ db = SQLAlchemy()
 
 def init_app(app):
     """Initialize the database with the Flask app"""
-    # Database configuration
+    # Database configuration - use PostgreSQL by default
     app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv(
         'DATABASE_URL', 
-        'sqlite:///go2news.db'  # Default to SQLite for development
+        'postgresql://postgres:GoHouzz2025@127.0.0.1:5433/go2news'  # Default to PostgreSQL
     )
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     

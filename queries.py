@@ -170,11 +170,9 @@ class NewsQueries:
             query = query.filter(NewsArticle.pub_date >= start_time)
         
         # Apply sorting
-        if sort_by == 'pub_date':
-            if sort_order == 'desc':
-                query = query.order_by(desc(NewsArticle.pub_date))
-            else:
-                query = query.order_by(NewsArticle.pub_date)
+        query = query.order_by(desc(NewsArticle.pub_date))
+        
+        
         
         return query.limit(limit).all()
     
